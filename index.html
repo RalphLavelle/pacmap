@@ -688,6 +688,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
   #hud input { background:#fff; color:#111; border:1px solid #8a93d8; border-radius:4px; padding:4px 8px; width:180px; min-width:0; font-size:13px; }
   #hud button { background:#2233ff; color:#fff; border:0; border-radius:4px; padding:5px 10px; font-weight:bold; cursor:pointer; font-size:13px; }
   #hud button.alt { background:#fff; color:#1a2bd6; border:1px solid #2233ff; }
+  #btnHyper { position:absolute; right:12px; bottom:34px; z-index:920; min-width:64px; max-width:60vw; padding:14px 18px; border-radius:30px; border:2px solid #fff; background:#7a1fff; color:#fff; font-weight:bold; font-size:15px; box-shadow:0 3px 12px rgba(40,10,120,.45); cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; }
+  #btnHyper.off { background:#9a8fbf; box-shadow:0 2px 6px rgba(40,10,120,.25); }
+  #btnHyper.nope { animation: nope .25s; }
+  @keyframes nope { 25% { transform:translateX(-5px); } 75% { transform:translateX(5px); } }
+  @media (max-width:700px){ #btnHyper { padding:16px 18px; font-size:15px; bottom:40px; } }
   #src { position:absolute; left:8px; bottom:6px; z-index:900; font-size:10px; color:#22263f; background:rgba(255,255,255,.88); border:1px solid #c9cde6; padding:2px 6px; border-radius:3px; }
   #overlay { position:absolute; inset:0; z-index:950; display:flex; align-items:center; justify-content:center; pointer-events:none; }
   #card { background:rgba(255,255,255,.96); border:2px solid #2233ff; border-radius:14px; padding:18px 28px; text-align:center; box-shadow:0 4px 30px rgba(20,30,120,.25); max-width:80vw; pointer-events:auto; }
@@ -707,7 +712,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   <div id="map"></div>
   <canvas id="game"></canvas>
   <div id="hud">
-    <span class="title">PAC-MAP</span><span class="ver" id="verLabel">v7 · 10 Dec</span>
+    <span class="title">PAC-MAP</span><span class="ver" id="verLabel">v8 · 10 Dec</span>
     <span class="stat">SCORE<b id="score">0</b></span>
     <span class="stat">LIVES<b id="lives"></b></span>
     <span class="stat">LEVEL<b id="level">1</b></span>
@@ -720,6 +725,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
     </form>
     <div id="status" class="hidden"></div>
   </div>
+  <button type="button" id="btnHyper" tabindex="-1" title="Hyperspace (H): jump to a safe random spot">⚡ Hyperspace</button>
   <div id="overlay"><div id="card"><h1>LOADING…</h1><p>If this message never goes away, your browser or previewer is blocking scripts — open the file directly in Chrome, Edge, Firefox or Safari.</p></div></div>
   <noscript><div style="position:absolute;z-index:3000;top:60px;left:10px;right:10px;background:#fff1f1;color:#900;border:1px solid #e88;padding:10px">PAC-MAP needs JavaScript enabled.</div></noscript>
   <div id="src"></div>
@@ -752,7 +758,8 @@ const CFG = {
   dotSpacing: 26, dotMinGap: 11, eatRadius: 7.5, ghostHit: 9,
   frightTime: 8, lives: 3, releaseTimes: [0, 3.5, 7, 10.5],
   modeSchedule: [[6, 'scatter'], [20, 'chase'], [5, 'scatter'], [Infinity, 'chase']],
-  wantKeep: 2.5
+  wantKeep: 2.5,
+  hyperUses: 3, hyperCooldown: 3, hyperGhostGap: 150, hyperHouseGap: 60, hyperMinJump: 80
 };
 const HIGHWAYS = "residential|tertiary|secondary|primary|unclassified|living_street|pedestrian|trunk|tertiary_link|secondary_link|primary_link";
 const CACHED = {"lat":-28.0005,"lon":153.4295,"src":"OpenStreetMap contributors (ODbL), fetched 2026-12-09","w":[[-2800476,15342126,63,80,32,38,55,65,28,34,5,9,-1,13,-9,48,-4,24,-11,61,-2,11],[-2800256,15342623,-3,-9,-1,-4,-2,-4,-3,-4,-6,-8,-7,-11,-4,-7],[-2800329,15343074,1,-5,6,-40,1,-4,6,-38,6,-41,4,-31],[-2800397,15342910,-4,26,-5,33,-3,21,-2,9,-2,13,-2,11,-2,18,-13,83,-1,7],[-2800200,15342946,1,3,4,3,4,2,4,2,10,2,10,2,10,2,10,0,9,0,14,-2,9,0,11,1,10,0,8,0,5,-2,5,-1,8,-2,12,-2,27,-3,13,-2,10,-2,17,-2,7,-1,11,1,4,0,10,0,30,-3,16,-1,6,-1],[-2800200,15342946,-4,13,-7,45,-2,11,-1,20,-10,66,0,10],[-2799679,15342754,-1,7,-1,4,-6,43,-12,78,-1,5,0,3,-1,3,-1,4,-1,8],[-2799653,15342581,-5,1,-8,1,-153,92,-1,1,-4,5],[-2799766,15342882,-1,8,-1,3,-2,15,-3,23,-2,15,-4,24,-5,34,-1,9,-6,36,-3,20],[-2800431,15343131,8,-1,10,-1,12,-1,8,0,12,-2,17,-4],[-2800364,15343122,7,-3,7,-2,5,-2,4,-2],[-2800306,15343117,-7,3,-8,3,-6,2],[-2800338,15343109,3,-8,1,-3,5,-24],[-2800071,15343093,-2,3,-6,4,-6,5],[-2800326,15343113,5,1,3,1,5,1,7,1],[-2800340,15343126,-6,-2,-6,-1,-4,0,-1,0,-7,-1],[-2800093,15343105,-3,0,-2,0,-10,0],[-2800338,15343109,3,-1,4,1,3,2,2,2,1,3,0,3,0,3,-2,3,-2,2,-3,2,-3,0,-3,-1,-2,-2,-2,-3,-1,-3,0,-3,2,-4],[-2800329,15343074,0,24,0,3,1,10],[-2800108,15343105,7,-4,3,-3,3,-2],[-2800086,15343093,5,0,8,-1,2,1],[-2800306,15343117,10,-2,3,-1,4,-1,7,0,6,-1,6,1,6,0,6,0,7,-1,6,-1,6,-1,3,0,12,1,12,0,8,1,12,-1,8,-2,5,0,8,0,10,0,9,0,9,1,7,0,9,-1,6,-1,13,-3],[-2800086,15343093,2,2,1,2,0,3,0,3,-2,2,-2,1,-2,1,-2,-1,-2,-1,-1,-1,-1,-3,-1,-2,1,-3,1,-2,2,-1,2,-1,2,0,2,1],[-2799876,15342766,-12,76,-1,4,0,5],[-2800258,15342732,0,14,0,12,-2,8,-1,9,-6,30,-3,17],[-2800145,15342659,-8,5,-6,12,-4,23,0,3,-6,42,-15,86,-1,6,0,5,0,2,-1,4,0,7,-1,5,-1,13,-1,23,-3,14,-2,13,-4,15,-2,9],[-2799862,15342664,4,-20,0,-5,-1,-6],[-2800305,15342915,0,-11,3,-13,4,-10,1,-4,3,-5,2,-4,1,-4],[-2799859,15342633,-13,-169],[-2799893,15342706,13,-7,5,-5,4,-5,4,-13,5,-12],[-2800301,15342640,25,-25,3,-6,1,-2,1,-13],[-2800291,15342864,4,-7,5,-10,7,-16,5,-9],[-2799862,15342664,1,11,-2,12,-1,11,-1,6,-1,7],[-2799876,15342766,-2,-10,4,-27,0,-4,1,-8],[-2799854,15342681,5,2,5,0,4,-1,2,-1,6,-1,12,-4],[-2799862,15342664,6,12,2,5,4,10,6,10,1,2,6,6,12,9],[-2799866,15342711,0,7],[-2799872,15342710,2,-7,1,-8,2,-15,5,-16],[-2800328,15342526,-3,-1,-1,-3,-1,-2,-1,-3,1,-3,1,-3,1,-2,2,-1,2,-1,3,0,2,1,2,1,2,2,1,2,1,3,-1,3,0,3,-2,2,-2,1,-2,1,-2,1,-3,-1],[-2800282,15342576,-22,-25,-17,-26],[-2799905,15342940,0,6,0,5,0,5,-1,5,-16,106,-1,3,0,9],[-2800612,15343110,15,1,6,1,12,3,56,13,3,1,6,2,9,2,8,1,9,1,12,1,6,0,6,0,14,-2,19,-3],[-2800270,15342822,-1,12,-1,3],[-2800204,15342626,1,-8,6,-55],[-2800145,15342543,-5,26,4,28,-6,42,-1,6],[-2800336,15342789,-4,-1,-1,0,-3,-1,-2,-1,-2,-1,-2,0,-2,0,-2,1,-1,2,-2,2,-2,5,-2,4,-1,3,-1,4,-1,4,-2,5,-2,14],[-2800368,15342829,-42,6,-30,4,-8,1,-6,0,-5,-1,-21,-2,-76,-4,-2,0,-2,0,0,0,-2,1,-1,1,-1,1,0,0,-1,1],[-2799889,15342851,8,0,29,-1,9,0,10,0,5,0,5,1,5,1,4,0,6,2,7,2,6,3,11,4,8,4,2,1,17,7,8,3,6,1],[-2800272,15342837,1,6,0,3,0,2,1,2,2,3,2,2,2,1,3,1,3,-1,23,-4,36,-9,4,-1,10,-1],[-2800308,15342873,-27,0,-15,2,-11,3,-14,3,-18,5],[-2800245,15342634,0,9,1,2,-14,87],[-2800258,15342732,-2,-26,3,-25],[-2799333,15342939,-24,2,-34,5,-21,3,-14,3,-12,2,-21,3,-7,1,-6,0,-8,1,-17,0,-8,-1,-6,0,-10,0,-25,-3,-14,-2,-17,-3,-20,-4,-10,-3,-9,-2,-7,-2,-8,-3,-56,-20,-3,-1,-13,-6],[-2800282,15342576,26,26,4,7,1,4,4,9],[-2799873,15342717,-7,-1,-11,-2,-40,-5,-8,-1,-67,-13,-12,-3,-21,-3,-12,-3,-13,-4,-10,-2,-5,-1,-31,-7,-7,-2,-8,-3,-20,-8],[-2799866,15342711,8,2,33,5],[-2800467,15342753,20,-13,67,-45,17,-12,18,-13,12,-9,13,-8,7,-6],[-2799991,15342688,7,4,38,8,3,1,2,1,1,1,1,2,0,3],[-2800018,15342836,11,-6,41,-22,36,5,28,34,0,3,0,2,0,4,-1,4],[-2800256,15342623,9,-1],[-2800301,15342640,25,-13,8,-2,4,-1,8,-1],[-2800245,15342634,-9,1],[-2800218,15342632,-14,0,-5,0,-8,2],[-2800254,15342635,-2,-12],[-2800247,15342622,2,12],[-2800145,15342659,-16,-6,-57,-21],[-2799866,15342718,-7,-1],[-2799679,15342754,-11,-1,-23,-5,-71,-14,-5,-1,-15,-4,-28,-5,-23,-4,-4,-1,-2,0,-5,-1],[-2799873,15342717,1,-7],[-2799866,15342718,-1,8,-5,31,-4,9],[-2799872,15342710,6,1],[-2800247,15342622,9,-2,8,0,8,1,7,2,11,3,51,19,19,7,26,10,27,7,6,2,14,3,44,9,26,5,58,11,13,2,27,5],[-2800214,15343035,28,7,16,6,-1,28,5,27],[-2800170,15343048,19,-1,20,-73,0,-8],[-2800029,15342951,1,-8,0,-3,9,-83,0,-4,1,-4],[-2800151,15343047,24,24,16,28,3,6],[-2800256,15343025,-7,64,-2,17],[-2800256,15343025,2,-19,9,-59,8,-44,16,-11,1,-24,0,-3],[-2800063,15342833,-1,7,-6,38,-3,22,-7,45,0,3],[-2800075,15342831,-1,4,-8,41,6,22,-7,48,-1,3],[-2800070,15342878,-14,-2],[-2800073,15342900,-5,-2],[-2799891,15342860,-5,0,-7,0,-24,1,-17,0,-14,1,-11,-1,-5,-1,-10,-1,-11,-2,-11,-4,-12,-4,-3,-1,-5,-1,-10,-4,-10,-4,-10,-4,-7,-2,-7,-1,-5,-1,-8,0,-7,0,-7,1,-6,1,-4,1,-7,2,-5,2,-6,2,-17,4,-29,7,-4,1,-11,2],[-2800393,15342886,-15,3],[-2799893,15342706,13,3,3,0,5,1],[-2800313,15342647,12,-7],[-2800341,15343113,1,-2,2,-2],[-2800254,15342635,-10,2,-8,1,-8,3,-14,6,-8,5,-8,4,-18,12,-46,35,-46,32],[-2800420,15342735,-1,0,-15,10,0,1],[-2800211,15343004,6,7,4,9,6,10,3,7,6,5],[-2800254,15343006,34,8],[-2800220,15343014,7,1],[-2800127,15342865,8,8,1,18,-3,4,-3,5,-2,5,-3,5,-2,7,-1,8,-1,6,0,8,1,5,0,6],[-2800132,15342950,1,4],[-2800333,15342514,-42,-46,-42,-51],[-2799889,15342851,0,1,-1,4,-1,4],[-2799891,15342860,-1,8,-1,6,-6,40,-1,8,-2,6,-2,6,-1,6],[-2799743,15342879,6,1,19,7,18,7],[-2800026,15342847,2,-5,1,-4,1,-3],[-2800022,15342835,4,1],[-2800302,15342891,-2,-7,-1,-5,-1,-3,-2,-3],[-2800393,15342886,-1,9,-1,9,-2,6],[-2800397,15342910,-2,-6,-1,-5,-1,-1,-1,-2,-4,-5,-2,-2],[-2800219,15342953,13,3],[-2800245,15342947,26,6],[-2800204,15342874,-17,18],[-2800193,15342861,-8,9,-3,4],[-2799809,15343069,-5,0,-9,1,-58,5,-28,3,-6,0,-8,1,-3,0,-6,0,-5,1,-15,2,-12,1,-25,2,-48,5,-7,0,-21,2,-6,1],[-2800257,15342681,5,-33,-1,-4,-1,-9],[-2800436,15342746,-7,4,-53,36],[-2799534,15343050,-90,7,-14,1,-116,10,-8,1,-15,0,-8,0,-9,0],[-2799794,15343069,-15,0],[-2799825,15342718,23,4,48,8,62,11,4,1,11,2],[-2799677,15342744,11,2,79,14],[-2799311,15342808,-13,-2,-78,-11,-12,-2,-16,-2,-62,-8,-43,-6,-53,-10,-75,-12,-4,-1,-12,0],[-2799677,15342744,-2,10],[-2799649,15342558,-4,23,-10,72,-3,22,-5,29,-4,27,0,5,-2,8],[-2800408,15342889,-19,4,-12,0,-11,0,-9,-1],[-2800272,15342837,-7,17,-1,3,-2,7,-1,4,-2,3],[-2800285,15342871,-2,5,-6,13,-7,16,-5,10],[-2800285,15342871,-9,1],[-2800294,15342872,-7,0,-7,1],[-2800186,15342854,-8,1,-16,4,-13,2,-48,9,-4,0,-10,1],[-2799703,15342909,-14,-5,-17,-8,-17,-8,-15,-6,-13,-4,-15,-6,-3,-1],[-2799797,15342871,-3,-1,-9,-2,-12,-3,-13,-2,-9,-1,-11,0,-9,-1,-14,0,-4,0,-10,-1],[-2800375,15342881,0,-4,0,-4,1,-6,6,-38]]};       // bundled Surfers Paradise street data (fallback)
@@ -926,7 +933,7 @@ function leaving(G, n, ent) {               // unit vector of leaving node n via
   const dx = p[0] - nd.x, dy = p[1] - nd.y, l = Math.hypot(dx, dy) || 1; return [dx / l, dy / l];
 }
 function allPairs(G) {
-  const N = G.nodes.length, D = new Float32Array(N * N).fill(Infinity), heap = [];
+  const N = G.nodes.length, D = new Float64Array(N * N).fill(Infinity), heap = [];
   const push = (d, v) => { heap.push([d, v]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { let l = 2 * i + 1, r = l + 1, m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
   for (let s = 0; s < N; s++) {
@@ -990,13 +997,13 @@ function resetActors(g) {
   // initial heading: along best edge
   const inc = g.nodes[g.start].inc; if (inc.length) g.pac.heading = leaving(g, g.start, inc[0]);
   g.ghosts = GHOSTS.map((def, i) => ({ def, m: newMover(g.house), mode: "house", release: g.time + CFG.releaseTimes[i], heading: [0, 1], idx: i }));
-  g.want = null; g.fright = 0; g.chain = 0;
+  g.want = null; g.fright = 0; g.chain = 0; g.hyperCd = 0; g.hyperFx = null;
 }
 let CUR_GRAPH = null;
 function newGame(level, carry) {
   const g = initLevelData(CUR_GRAPH, level);
   g.time = 0; g.score = carry ? carry.score : 0; g.lives = carry ? carry.lives : CFG.lives; g.popups = []; g.modeTime = 0; g.modeIdx = 0; g.keys = new Set();
-  g.state = "menu"; g.timer = 0; g.over = false;
+  g.state = "menu"; g.timer = 0; g.over = false; g.hyperLeft = CFG.hyperUses; g.hyperCd = 0; g.hyperCount = 0;
   resetActors(g); G = g; G.graph = g.graph; updateHud(); showCard("menu");
   return g;
 }
@@ -1035,6 +1042,7 @@ window.addEventListener("keydown", (ev) => {
     }
     return;
   }
+  if (ev.code === "KeyH") { ev.preventDefault(); if (!ev.repeat) { if (G && G.state === "menu") startPlay(); hyperspace(); } return; }
   if (ev.code === "Space" || ev.code === "KeyP") { ev.preventDefault(); if (G && (G.state === "playing" || G.state === "paused")) togglePause(); else if (G && (G.state === "menu")) startPlay(); return; }
   if (ev.code === "Enter" || ev.code === "KeyR") { if (G && (G.state === "over" || G.state === "win")) { ev.preventDefault(); advanceAfterEnd(); } else if (G && G.state === "menu") startPlay(); }
 });
@@ -1049,7 +1057,7 @@ const SWIPE_MIN = 14, SWIPE_COMMIT = 46;   // px: shortest swipe that counts; le
 let touch0 = null;
 function touchWant(dx, dy) { const l = Math.hypot(dx, dy); setWant("touch", [dx / l, -dy / l], false, { touch: true, tol: TOL_TOUCH, ang: Math.round(Math.atan2(-dy, dx) * 180 / Math.PI) }); }
 window.addEventListener("touchstart", (ev) => {
-  if (ev.target.closest("#hud") || ev.target.closest("#card button")) return;
+  if (ev.target.closest("#hud") || ev.target.closest("#card button") || ev.target.closest("#btnHyper")) return;
   if (ev.touches.length > 1) { ev.preventDefault(); return; }
   const t = ev.touches[0]; touch0 = { x: t.clientX, y: t.clientY };
   if (G && G.state === "menu") startPlay(); if (G && G.state === "paused") togglePause(); ev.preventDefault();
@@ -1147,11 +1155,15 @@ function ghostChoose(g, gh, m, n, arrived) {
   return best;
 }
 
-function eatDots(g) {
-  const p = moverPos(g, g.pac.m, [0, 0]); const R = CFG.eatRadius;
+const pacDrawPx = () => Math.max(9, Math.min(15, view.s * 9));                 // Pac-Man body radius in px is pacDrawPx()*1.1
+function eatRadius() { const s = view.s > 0 ? view.s : 0.5; return Math.min(24, Math.max(CFG.eatRadius, 0.8 * pacDrawPx() * 1.1 / s)); }   // anything visibly under his body is eaten
+function eatDots(g, p0, p1) {   // sweep the segment p0->p1 travelled this step, not just the end point
+  const p = p1, a = p0 || p1, R = eatRadius(), dx = p[0] - a[0], dy = p[1] - a[1], l2 = dx * dx + dy * dy;
+  const minx = Math.min(a[0], p[0]) - R, maxx = Math.max(a[0], p[0]) + R, miny = Math.min(a[1], p[1]) - R, maxy = Math.max(a[1], p[1]) + R;
   for (const d of g.dots) {
-    if (!d.alive) continue; if (Math.abs(d.x - p[0]) > R || Math.abs(d.y - p[1]) > R) continue;
-    if (Math.hypot(d.x - p[0], d.y - p[1]) <= R) {
+    if (!d.alive) continue; if (d.x < minx || d.x > maxx || d.y < miny || d.y > maxy) continue;
+    let u = l2 > 0 ? ((d.x - a[0]) * dx + (d.y - a[1]) * dy) / l2 : 0; u = u < 0 ? 0 : u > 1 ? 1 : u;
+    if (Math.hypot(d.x - (a[0] + u * dx), d.y - (a[1] + u * dy)) <= R) {
       d.alive = false; g.left--; g.score += d.pellet ? 50 : 10;
       if (d.pellet) { g.fright = levelParams(g).fright; g.chain = 0; g.ghosts.forEach(gh => { if (gh.mode === "normal") { gh.mode = "fright"; if (gh.m.e) gh.m.dir *= -1; } }); }
     }
@@ -1167,11 +1179,12 @@ function update(g, dt) {
   // pac
   const pac = g.pac, pm = pac.m, want = wantValid(g);
   if (want && pm.e) { const tg = tangent(pm.e, pm.t, pm.dir, [0, 0]); if (tg[0] * want[0] + tg[1] * want[1] < -0.8) { pm.dir *= -1; if (g.want && g.want.touch) g.want = null; } }
-  const before = [pm.e, pm.t, pm.node];
+  const before = [pm.e, pm.t, pm.node], p0 = moverPos(g, pm, [0, 0]);
   advance(pm, lp.pac * dt, (m, n, arr) => pacChoose(g, m, n, arr));
   pac.moving = !!pm.e;
   if (pm.e) { const tg = tangent(pm.e, pm.t, pm.dir, [0, 0]); pac.heading = tg; pac.mouth += dt * 16; }
-  eatDots(g); if (g.state !== "playing") return;
+  eatDots(g, p0, moverPos(g, pm, [0, 0])); if (g.state !== "playing") return;
+  if (g.hyperCd > 0) g.hyperCd = Math.max(0, g.hyperCd - dt); if (g.hyperFx) { g.hyperFx.t += dt; if (g.hyperFx.t > 0.7) g.hyperFx = null; }
   // fright timer
   if (g.fright > 0) { g.fright -= dt; if (g.fright <= 0) { g.fright = 0; g.ghosts.forEach(gh => { if (gh.mode === "fright") gh.mode = "normal"; }); } }
   // ghosts
@@ -1192,6 +1205,35 @@ function update(g, dt) {
   g.popups.forEach(p => p.t += dt); g.popups = g.popups.filter(p => p.t < 1.2);
   updateHud();
 }
+/* ---- hyperspace: jump to a random road spot far from every ghost (escape a dead end) ---- */
+function hyperspace() {
+  const g = G; if (!g || g.state !== "playing") return false;
+  if (g.hyperCd > 0 || g.hyperLeft <= 0) { pulseHyper(); return false; }
+  const E = g.graph.edges, pm = g.pac.m, here = moverPos(g, pm, [0, 0]), gp = g.ghosts.map(gh => moverPos(g, gh.m, [0, 0])), hn = g.nodes[g.house];
+  let tot = 0; for (const e of E) tot += e.len;
+  const score = (x, y) => { let m = 1e9; for (const q of gp) m = Math.min(m, Math.hypot(q[0] - x, q[1] - y)); return m; };
+  let best = null, bs = -1; const o = [0, 0];
+  for (let tries = 0; tries < 400; tries++) {
+    let r = rnd() * tot, e = E[0]; for (const c of E) { if (r < c.len) { e = c; break; } r -= c.len; }
+    const t = Math.min(e.len, Math.max(0, r)); posAt(e, t, o);
+    const gd = score(o[0], o[1]), hd = Math.hypot(o[0] - hn.x, o[1] - hn.y), jump = Math.hypot(o[0] - here[0], o[1] - here[1]);
+    const ok = gd >= CFG.hyperGhostGap && hd >= CFG.hyperHouseGap && jump >= CFG.hyperMinJump;
+    const sc = ok ? 1e6 + gd : Math.min(gd, hd + 100);                 // no spot qualifies -> fall back to the safest one found
+    if (sc > bs) { bs = sc; best = { e, t, x: o[0], y: o[1] }; } if (ok) break;               // first random spot that satisfies every rule
+  }
+  g.hyperFx = { t: 0, ax: here[0], ay: here[1], bx: best.x, by: best.y };
+  pm.e = best.e; pm.t = best.t; pm.node = -1; pm.dir = best.e.len - best.t >= best.t ? 1 : -1;
+  g.pac.heading = tangent(pm.e, pm.t, pm.dir, [0, 0]); g.pac.moving = true;
+  g.want = null; g.keys.clear(); touch0 = null; keyDownAt.clear();              // swipe / key state starts clean
+  g.hyperLeft--; g.hyperCd = CFG.hyperCooldown; g.hyperCount = (g.hyperCount || 0) + 1; g.lastHyper = { x: best.x, y: best.y, ghostDist: score(best.x, best.y), t: g.time };
+  updateHud(); return true;
+}
+function pulseHyper() { const b = $("btnHyper"); b.classList.remove("nope"); void b.offsetWidth; b.classList.add("nope"); }
+function updateHyperBtn() {
+  const b = $("btnHyper"); if (!b || !G) return; const left = G.hyperLeft, cd = G.hyperCd || 0;
+  const txt = left <= 0 ? "⚡ none left" : cd > 0 ? "⚡ " + cd.toFixed(1) + "s · " + left + " left" : "⚡ Hyperspace · " + left;
+  if (b.dataset.t !== txt) { b.dataset.t = txt; b.textContent = txt; b.classList.toggle("off", left <= 0 || cd > 0); b.setAttribute("aria-label", "Hyperspace, " + left + " left" + (cd > 0 ? ", recharging" : "")); }
+}
 function killPac(g) { g.state = "dying"; g.timer = 1.4; g.ghosts.forEach(gh => gh.frozen = true); }
 function finishDeath(g) {
   g.lives--; updateHud();
@@ -1205,12 +1247,12 @@ function advanceAfterEnd() { if (!G) return; if (G.state === "win") newGame(G.le
 function restart() { if (G) newGame(1, null); }
 
 /* ============================ UI ============================ */
-function updateHud() { if (!G) return; $("score").textContent = G.score; $("level").textContent = G.level; $("dots").textContent = G.left; $("lives").textContent = "●".repeat(Math.max(0, G.lives)) || "–"; }
+function updateHud() { if (!G) return; updateHyperBtn(); $("score").textContent = G.score; $("level").textContent = G.level; $("dots").textContent = G.left; $("lives").textContent = "●".repeat(Math.max(0, G.lives)) || "–"; }
 function showCard(kind, extra) {
   const c = $("card");
   const tpl = {
     loading: `<h1>LOADING…</h1><p>${extra || "Fetching the street map"}</p>`,
-    menu: `<h1>PAC-MAP</h1><p>The streets of <b>${place.name}</b> are the maze.<br>Eat every dot, dodge the ghosts.</p><p><kbd>←↑↓→</kbd> / <kbd>W A S D</kbd> to steer &nbsp;·&nbsp; swipe on touch (any angle follows diagonal roads)<br><kbd>Space</kbd> pause</p><p class="go">Press a direction key or tap to start</p>`,
+    menu: `<h1>PAC-MAP</h1><p>The streets of <b>${place.name}</b> are the maze.<br>Eat every dot, dodge the ghosts.</p><p><kbd>←↑↓→</kbd> / <kbd>W A S D</kbd> to steer &nbsp;·&nbsp; swipe on touch (any angle follows diagonal roads)<br><kbd>H</kbd> or the ⚡ button = hyperspace: jump to a safe spot when you are trapped (3 per level, 3 s recharge)<br><kbd>Space</kbd> pause</p><p class="go">Press a direction key or tap to start</p>`,
     paused: `<h1>PAUSED</h1><p class="go">Space / any direction to resume</p>`,
     over: `<h1>GAME OVER</h1><p>Score <b>${G && G.score}</b></p><button id="btnAgain">Play again</button>`,
     win: `<h1>LEVEL CLEAR!</h1><p>You ate every dot in ${place.name}.<br>Score <b>${G && G.score}</b></p><button id="btnAgain">Next level</button>`,
@@ -1220,6 +1262,8 @@ function showCard(kind, extra) {
   c.classList.remove("hidden"); c.innerHTML = tpl[kind];
   const b = $("btnAgain"); if (b) b.onclick = () => { if (kind === "error") loadPlace(DEFAULT_PLACE); else advanceAfterEnd(); };
 }
+$("btnHyper").addEventListener("pointerdown", (ev) => { ev.preventDefault(); ev.stopPropagation(); hyperspace(); });
+$("btnHyper").addEventListener("click", (ev) => ev.preventDefault());
 $("btnPause").onclick = () => { togglePause(); document.activeElement.blur(); };
 $("btnRestart").onclick = () => { restart(); document.activeElement.blur(); };
 $("placeForm").addEventListener("submit", (ev) => { ev.preventDefault(); searchPlace($("place").value); });
@@ -1365,7 +1409,7 @@ function draw(g, ts) {
   for (const dt of g.pellets) { if (!dt.alive) continue; c.beginPath(); c.arc(X(dt.x), Y(dt.y), pr, 0, 7); c.fill();
     if (th.dotEdge) { c.shadowBlur = 0; c.strokeStyle = th.dotEdge; c.lineWidth = 1.6; c.stroke(); c.shadowBlur = 12; } }
   c.shadowBlur = 0;
-  const R = Math.max(9, Math.min(15, s * 9)), tmp = [0, 0];
+  const R = pacDrawPx(), tmp = [0, 0];
   // ghosts
   const ghostsShown = g.state === "dying" && g.timer < 0.7 ? [] : g.ghosts;
   ghostsShown.forEach((gh, i) => {
@@ -1382,6 +1426,7 @@ function draw(g, ts) {
   else { c.moveTo(px, py); c.arc(px, py, R * 1.1, ang + mouth * Math.PI, ang - mouth * Math.PI + Math.PI * 2); }
   c.closePath(); c.fill(); c.shadowBlur = 0;
   if (th.dotEdge) { c.strokeStyle = "#1a1a1a"; c.lineWidth = 1.6; c.lineJoin = "round"; c.stroke(); }
+  if (g.hyperFx) { const f = g.hyperFx, k = f.t / 0.7; [[f.ax, f.ay, 1 - k], [f.bx, f.by, k]].forEach(([wx, wy, a], i) => { c.save(); c.globalAlpha = Math.max(0, i === 0 ? 1 - k : 0.9 * (1 - k)); c.strokeStyle = "#7a1fff"; c.lineWidth = 4 * (1 - k) + 1; c.beginPath(); c.arc(X(wx), Y(wy), (i === 0 ? 8 + 40 * k : 48 - 40 * k), 0, 7); c.stroke(); c.fillStyle = "rgba(255,255,255,.55)"; c.globalAlpha = Math.max(0, .6 * (1 - k)); c.beginPath(); c.arc(X(wx), Y(wy), i === 0 ? 8 + 40 * k : 48 - 40 * k, 0, 7); c.fill(); c.restore(); }); }
   // queued-direction hint: a small arrow beside Pac-Man while a swipe/keypress is still waiting for a junction
   if (g.state === "playing" && g.want) { const wv = wantValid(g); if (wv) { const ax = px + wv[0] * R * 2, ay = py - wv[1] * R * 2, a = Math.atan2(-wv[1], wv[0]);
     c.save(); c.translate(ax, ay); c.rotate(a); c.globalAlpha = .75; c.fillStyle = "#2233ff"; c.strokeStyle = "#fff"; c.lineWidth = 2; c.lineJoin = "round";
