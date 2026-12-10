@@ -667,7 +667,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 	}
 </style>
 <style>
-  html, body { margin:0; height:100%; background:#f4f6fb; overflow:hidden; font-family: "Trebuchet MS", system-ui, sans-serif; color:#1b1f3b; touch-action:none; -webkit-user-select:none; user-select:none; color-scheme: light; }
+  html, body { margin:0; height:100%; background:#f4f6fb; overflow:hidden; font-family: "Trebuchet MS", system-ui, sans-serif; color:#1b1f3b; touch-action:none; overscroll-behavior:none; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; color-scheme: light; }
   #wrap { position:absolute; inset:0; }
   #map { position:absolute; inset:0; background:#e9edf5; }
   #game { position:absolute; inset:0; width:100%; height:100%; z-index:500; pointer-events:none; }
@@ -707,7 +707,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   <div id="map"></div>
   <canvas id="game"></canvas>
   <div id="hud">
-    <span class="title">PAC-MAP</span><span class="ver" id="verLabel">v6 · 10 Dec</span>
+    <span class="title">PAC-MAP</span><span class="ver" id="verLabel">v7 · 10 Dec</span>
     <span class="stat">SCORE<b id="score">0</b></span>
     <span class="stat">LIVES<b id="lives"></b></span>
     <span class="stat">LEVEL<b id="level">1</b></span>
@@ -1004,23 +1004,65 @@ function levelParams(g) { const L = g.level - 1; return { ghost: Math.min(CFG.gh
 
 /* ============================ INPUT ============================ */
 const DIRS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
-function setWant(code, v, held) { if (!G) return; G.want = { v, held, t: G.time, code, real: performance.now() }; if (G.state === "menu") startPlay(); }
-function wantValid(g) { const w = g.want; if (!w) return null; if (w.held && g.keys.has(w.code)) return w.v; if (performance.now() - w.real < CFG.wantKeep * 1000 * (w.touch ? 1.6 : 1)) return w.v; g.want = null; return null; }
+function setWant(code, v, held, extra) { if (!G) return; G.want = Object.assign({ v, held, t: G.time, code, real: performance.now() }, extra); if (G.state === "menu") startPlay(); }
+const COMBO_MS = 90;   // two direction keys pressed within this window = one diagonal
+const KEEP_TOUCH = 3.0, TOL_KEY = 70, TOL_TOUCH = 65;   // seconds a queued swipe waits for a junction; max degrees off the wanted bearing
+const keyDownAt = new Map();
+function wantValid(g) {
+  const w = g.want; if (!w) return null; const now = performance.now();
+  if (w.combo) {
+    if (!w.rel) { if (w.combo.some(c => g.keys.has(c))) return w.v; w.rel = now; }
+    if (now - w.rel < 140) return w.v;                       // grace: both keys rarely lift in the same frame
+    const rest = [...g.keys].find(c => DIRS[c]); // a key still held becomes the plain want
+    if (rest) { g.want = { v: DIRS[rest], held: true, t: g.time, code: rest, real: now }; return DIRS[rest]; }
+    g.want = { v: w.v, held: false, t: g.time, code: w.code, real: w.rel }; return w.v;
+  }
+  if (w.held && g.keys.has(w.code)) return w.v;
+  if (now - w.real < (w.touch ? KEEP_TOUCH : CFG.wantKeep) * 1000) return w.v; g.want = null; return null;
+}
 window.addEventListener("keydown", (ev) => {
   if (document.activeElement && document.activeElement.tagName === "INPUT") return;
-  if (DIRS[ev.code]) { ev.preventDefault(); if (!G) return; if (!ev.repeat) { G.keys.add(ev.code); setWant(ev.code, DIRS[ev.code], true); if (G.state === "paused") togglePause(); } return; }
+  if (DIRS[ev.code]) {
+    ev.preventDefault(); if (!G) return;
+    if (!ev.repeat) {
+      const now = performance.now(); G.keys.add(ev.code); keyDownAt.set(ev.code, now);
+      const mates = [...G.keys].filter(c => c !== ev.code && DIRS[c] && now - (keyDownAt.get(c) || 0) < COMBO_MS);
+      let vx = DIRS[ev.code][0], vy = DIRS[ev.code][1]; const codes = [ev.code];
+      for (const c of mates) { const nx = vx + DIRS[c][0], ny = vy + DIRS[c][1]; if (nx === 0 && ny === 0) continue; vx = nx; vy = ny; codes.push(c); }
+      if (codes.length > 1) { const l = Math.hypot(vx, vy); setWant(ev.code, [vx / l, vy / l], true, { combo: codes, tol: TOL_TOUCH }); }
+      else setWant(ev.code, DIRS[ev.code], true, { tol: TOL_KEY });
+      if (G.state === "paused") togglePause();
+    }
+    return;
+  }
   if (ev.code === "Space" || ev.code === "KeyP") { ev.preventDefault(); if (G && (G.state === "playing" || G.state === "paused")) togglePause(); else if (G && (G.state === "menu")) startPlay(); return; }
   if (ev.code === "Enter" || ev.code === "KeyR") { if (G && (G.state === "over" || G.state === "win")) { ev.preventDefault(); advanceAfterEnd(); } else if (G && G.state === "menu") startPlay(); }
 });
-window.addEventListener("keyup", (ev) => { if (!G || !DIRS[ev.code]) return; G.keys.delete(ev.code); if (G.want && G.want.code === ev.code) { for (const c of G.keys) { G.want = { v: DIRS[c], held: true, t: G.time, code: c, real: performance.now() }; break; } } });
+window.addEventListener("keyup", (ev) => {
+  if (!G || !DIRS[ev.code]) return; G.keys.delete(ev.code); keyDownAt.delete(ev.code);
+  const w = G.want; if (!w) return;
+  if (w.combo) { if (w.combo.includes(ev.code) && !w.rel) w.rel = performance.now(); return; }
+  if (w.code === ev.code) { for (const c of G.keys) { G.want = { v: DIRS[c], held: true, t: G.time, code: c, real: performance.now(), tol: TOL_KEY }; break; } }
+});
+/* Touch: the swipe's real angle (screen y points down, map y points north) becomes a continuous desired bearing. */
+const SWIPE_MIN = 14, SWIPE_COMMIT = 46;   // px: shortest swipe that counts; length after which the swipe is committed and a new one can start in the same touch
 let touch0 = null;
-window.addEventListener("touchstart", (ev) => { if (ev.target.closest("#hud") || ev.target.closest("#card button")) return; const t = ev.touches[0]; touch0 = { x: t.clientX, y: t.clientY }; if (G && G.state === "menu") startPlay(); if (G && G.state === "paused") togglePause(); ev.preventDefault(); }, { passive: false });
+function touchWant(dx, dy) { const l = Math.hypot(dx, dy); setWant("touch", [dx / l, -dy / l], false, { touch: true, tol: TOL_TOUCH, ang: Math.round(Math.atan2(-dy, dx) * 180 / Math.PI) }); }
+window.addEventListener("touchstart", (ev) => {
+  if (ev.target.closest("#hud") || ev.target.closest("#card button")) return;
+  if (ev.touches.length > 1) { ev.preventDefault(); return; }
+  const t = ev.touches[0]; touch0 = { x: t.clientX, y: t.clientY };
+  if (G && G.state === "menu") startPlay(); if (G && G.state === "paused") togglePause(); ev.preventDefault();
+}, { passive: false });
 window.addEventListener("touchmove", (ev) => {
-  if (!touch0 || !G) return; const t = ev.touches[0], dx = t.clientX - touch0.x, dy = t.clientY - touch0.y;
-  if (Math.hypot(dx, dy) > 22) { const v = Math.abs(dx) > Math.abs(dy) ? [Math.sign(dx), 0] : [0, -Math.sign(dy)]; setWant("touch", v, false); G.want.touch = true; touch0 = { x: t.clientX, y: t.clientY }; }
+  if (!touch0 || !G) { ev.preventDefault(); return; }
+  const t = ev.touches[0], dx = t.clientX - touch0.x, dy = t.clientY - touch0.y, d = Math.hypot(dx, dy);
+  if (d >= SWIPE_MIN) { touchWant(dx, dy); if (d >= SWIPE_COMMIT) touch0 = { x: t.clientX, y: t.clientY }; }   // angle keeps refining until committed
   ev.preventDefault();
 }, { passive: false });
 window.addEventListener("touchend", () => { touch0 = null; });
+window.addEventListener("touchcancel", () => { touch0 = null; });
+["gesturestart", "gesturechange", "gestureend"].forEach(n => document.addEventListener(n, (e) => e.preventDefault()));
 document.addEventListener("visibilitychange", () => { if (document.hidden && G && G.state === "playing") togglePause(); });
 
 /* ============================ SIMULATION ============================ */
@@ -1043,7 +1085,14 @@ function pacChoose(g, m, n, arrived) {
   let pool = arrived ? inc.filter(en => !sameEntry(en, arrived)) : inc;
   if (want && pool.length) {
     let best = null, bd = -2; for (const en of pool) { const l = leaving(g, n, en), d = l[0] * want[0] + l[1] * want[1]; if (d > bd) { bd = d; best = en; } }
-    if (bd >= COS70) { if (g.want && !(g.want.held && g.keys.has(g.want.code))) g.want = null; return best; }
+    const w = g.want, tol = Math.cos(((w && w.tol) || TOL_KEY) * Math.PI / 180);
+    if (bd >= tol) {
+      // a swipe that only roughly fits and is satisfied by carrying straight on stays queued for a closer road
+      let straight = false; if (arrived) { const l = leaving(g, n, best); straight = l[0] * heading[0] + l[1] * heading[1] > 0.9; }
+      const loose = w && w.touch && straight && bd < Math.cos(25 * Math.PI / 180);
+      if (w && !loose && !(w.held && g.keys.has(w.code)) && !(w.combo && !w.rel)) g.want = null;
+      return best;
+    }
   }
   if (arrived && pool.length) { // keep going as straight as possible
     let best = null, bd = -2; for (const en of pool) { const l = leaving(g, n, en), d = l[0] * heading[0] + l[1] * heading[1]; if (d > bd) { bd = d; best = en; } }
@@ -1117,7 +1166,7 @@ function update(g, dt) {
   g.mode = CFG.modeSchedule[g.modeIdx][1];
   // pac
   const pac = g.pac, pm = pac.m, want = wantValid(g);
-  if (want && pm.e) { const tg = tangent(pm.e, pm.t, pm.dir, [0, 0]); if (tg[0] * want[0] + tg[1] * want[1] < -0.6) pm.dir *= -1; }
+  if (want && pm.e) { const tg = tangent(pm.e, pm.t, pm.dir, [0, 0]); if (tg[0] * want[0] + tg[1] * want[1] < -0.8) { pm.dir *= -1; if (g.want && g.want.touch) g.want = null; } }
   const before = [pm.e, pm.t, pm.node];
   advance(pm, lp.pac * dt, (m, n, arr) => pacChoose(g, m, n, arr));
   pac.moving = !!pm.e;
@@ -1161,7 +1210,7 @@ function showCard(kind, extra) {
   const c = $("card");
   const tpl = {
     loading: `<h1>LOADING…</h1><p>${extra || "Fetching the street map"}</p>`,
-    menu: `<h1>PAC-MAP</h1><p>The streets of <b>${place.name}</b> are the maze.<br>Eat every dot, dodge the ghosts.</p><p><kbd>←↑↓→</kbd> / <kbd>W A S D</kbd> to steer &nbsp;·&nbsp; swipe on touch<br><kbd>Space</kbd> pause</p><p class="go">Press a direction key or tap to start</p>`,
+    menu: `<h1>PAC-MAP</h1><p>The streets of <b>${place.name}</b> are the maze.<br>Eat every dot, dodge the ghosts.</p><p><kbd>←↑↓→</kbd> / <kbd>W A S D</kbd> to steer &nbsp;·&nbsp; swipe on touch (any angle follows diagonal roads)<br><kbd>Space</kbd> pause</p><p class="go">Press a direction key or tap to start</p>`,
     paused: `<h1>PAUSED</h1><p class="go">Space / any direction to resume</p>`,
     over: `<h1>GAME OVER</h1><p>Score <b>${G && G.score}</b></p><button id="btnAgain">Play again</button>`,
     win: `<h1>LEVEL CLEAR!</h1><p>You ate every dot in ${place.name}.<br>Score <b>${G && G.score}</b></p><button id="btnAgain">Next level</button>`,
@@ -1333,6 +1382,10 @@ function draw(g, ts) {
   else { c.moveTo(px, py); c.arc(px, py, R * 1.1, ang + mouth * Math.PI, ang - mouth * Math.PI + Math.PI * 2); }
   c.closePath(); c.fill(); c.shadowBlur = 0;
   if (th.dotEdge) { c.strokeStyle = "#1a1a1a"; c.lineWidth = 1.6; c.lineJoin = "round"; c.stroke(); }
+  // queued-direction hint: a small arrow beside Pac-Man while a swipe/keypress is still waiting for a junction
+  if (g.state === "playing" && g.want) { const wv = wantValid(g); if (wv) { const ax = px + wv[0] * R * 2, ay = py - wv[1] * R * 2, a = Math.atan2(-wv[1], wv[0]);
+    c.save(); c.translate(ax, ay); c.rotate(a); c.globalAlpha = .75; c.fillStyle = "#2233ff"; c.strokeStyle = "#fff"; c.lineWidth = 2; c.lineJoin = "round";
+    c.beginPath(); c.moveTo(7, 0); c.lineTo(-4, -5); c.lineTo(-1.5, 0); c.lineTo(-4, 5); c.closePath(); c.stroke(); c.fill(); c.restore(); } }
   // popups
   c.font = "bold 15px sans-serif"; c.fillStyle = "#1226c9"; c.textAlign = "center";
   g.popups.forEach(p => { c.globalAlpha = 1 - p.t / 1.2; c.strokeStyle = "#fff"; c.lineWidth = 3; c.strokeText(p.text, X(p.x), Y(p.y) - 14 - p.t * 14); c.fillText(p.text, X(p.x), Y(p.y) - 14 - p.t * 14); }); c.globalAlpha = 1;
@@ -1430,7 +1483,7 @@ async function searchPlace(q) {
   }
 }
 $("btnPause").title = "Space"; 
-window.__pacmap = { get game() { return G; }, get view() { return view; }, get map() { return map; }, cfg: CFG,
+window.__pacmap = { get game() { return G; }, get view() { return view; }, get map() { return map; }, cfg: CFG, tangent: () => { const m = G.pac.m; return m.e ? tangent(m.e, m.t, m.dir, [0, 0]).slice() : null; }, leaving: (n, en) => leaving(G, n, en),
   setupFromWays, buildGraph, makeProj,
   perf: PERF,
   cheatEatAll() { G.dots.forEach(d => { if (d.alive) { d.alive = false; G.left--; } }); endLevel(); },
