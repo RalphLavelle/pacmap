@@ -669,7 +669,9 @@ svg.leaflet-image-layer.leaflet-interactive path {
 <style>
   html, body { margin:0; height:100%; background:#f4f6fb; overflow:hidden; font-family: "Trebuchet MS", system-ui, sans-serif; color:#1b1f3b; touch-action:none; overscroll-behavior:none; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; color-scheme: light; }
   #wrap { position:absolute; inset:0; }
-  #map { position:absolute; inset:0; background:#e9edf5; }
+  #map { position:absolute; inset:0; background:#f6f8fd; }
+  /* faded base map (same for every tile source: osm.org, osm.de mirror, Esri): washed out + slightly desaturated so the coloured game roads stand out, street names stay faintly readable */
+  .leaflet-tile-pane { filter: saturate(.45) brightness(1.12) contrast(.82); opacity:.6; }
   #game { position:absolute; inset:0; width:100%; height:100%; z-index:500; pointer-events:none; }
   .leaflet-control-attribution { font-size:10px; background:rgba(255,255,255,.85)!important; color:#333!important; }
   .leaflet-control-attribution a { color:#1a3fd6!important; }
@@ -712,7 +714,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   <div id="map"></div>
   <canvas id="game"></canvas>
   <div id="hud">
-    <span class="title">PAC-MAP</span><span class="ver" id="verLabel">v10.1 · 11 Dec</span>
+    <span class="title">PAC-MAP</span><span class="ver" id="verLabel">v11 · 11 Dec</span>
     <span class="stat">SCORE<b id="score">0</b></span>
     <span class="stat">LIVES<b id="lives"></b></span>
     <span class="stat">LEVEL<b id="level">1</b></span>
@@ -768,13 +770,13 @@ const LEVELS = [
 /* URL test switches:  ?dots=10  caps every level at 10 dots (spread out, no power pellets) ·  ?level=2  starts at the 2nd city */
 const QS = new URLSearchParams(location.search);
 /* ---------------------------------------------------------------------------------------------
-   DOTS_PER_LEVEL — how many dots each level has. 10 = short test levels, for trying the level
-   progression (Surfers Paradise -> Brisbane CBD -> Sydney CBD -> You win!).
-   Set it to 0 for the full game (every dot).  A URL parameter overrides it:
+   DOTS_PER_LEVEL — how many dots each level has. 0 = the full game (every dot). Set it to e.g. 10 for
+   short test levels, for trying the level progression (Surfers Paradise -> Brisbane CBD -> Sydney CBD -> You win!).
+   A URL parameter overrides it:
      ?dots=25  -> 25 dots per level      ?dots=0 or ?dots=all -> the full dot count
    When capped, the dots are spread out over the map and there are no power pellets.
    --------------------------------------------------------------------------------------------- */
-const DOTS_PER_LEVEL = 10;
+const DOTS_PER_LEVEL = 0;
 const DOTS_QS = (QS.get("dots") || "").trim().toLowerCase();
 const DOTS_CAP = DOTS_QS === "" ? Math.max(0, DOTS_PER_LEVEL) : (/^(all|full)$/.test(DOTS_QS) ? 0 : Math.max(0, parseInt(DOTS_QS, 10) || 0));
 const START_IDX = Math.min(LEVELS.length - 1, Math.max(0, (parseInt(QS.get("level"), 10) || 1) - 1));
@@ -1067,7 +1069,7 @@ function newMover(node) { return { e: null, t: 0, dir: 1, node }; }
 function moverPos(g, m, out) { if (m.e) return posAt(m.e, m.t, out); const n = g.nodes[m.node]; out[0] = n.x; out[1] = n.y; return out; }
 
 function resetActors(g) {
-  g.pac = { m: newMover(g.start), heading: [1, 0], moving: false, mouth: 0 };
+  g.pac = { m: newMover(g.start), heading: [1, 0], moving: false, mouth: 0, passes: [], odo: 0 };
   // initial heading: along best edge
   const inc = g.nodes[g.start].inc; if (inc.length) g.pac.heading = leaving(g, g.start, inc[0]);
   g.ghosts = GHOSTS.map((def, i) => ({ def, m: newMover(g.house), mode: "house", release: g.time + CFG.releaseTimes[i], heading: [0, 1], idx: i }));
@@ -1086,9 +1088,10 @@ function levelParams(g) { const L = g.level - 1; return { ghost: Math.min(CFG.gh
 
 /* ============================ INPUT ============================ */
 const DIRS = { ArrowUp: [0, 1], KeyW: [0, 1], ArrowDown: [0, -1], KeyS: [0, -1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
-function setWant(code, v, held, extra) { if (!G) return; G.want = Object.assign({ v, held, t: G.time, code, real: performance.now() }, extra); if (G.state === "menu") startPlay(); }
+let INPUT_SEQ = 0;   // counts input events, so "asked after passing the junction" is exact (clocks are too coarse to order them)
+function setWant(code, v, held, extra) { if (!G) return; G.want = Object.assign({ v, held, t: G.time, code, real: performance.now(), seq: ++INPUT_SEQ }, extra); if (G.state === "menu") startPlay(); }
 const COMBO_MS = 90;   // two direction keys pressed within this window = one diagonal
-const KEEP_TOUCH = 3.0, TOL_KEY = 70, TOL_TOUCH = 65;   // seconds a queued swipe waits for a junction; max degrees off the wanted bearing
+const KEEP_TOUCH = 3.0, TOL_KEY = 85, TOL_TOUCH = 85;   // seconds a queued swipe waits for a junction; max degrees off the wanted bearing
 const keyDownAt = new Map();
 function wantValid(g) {
   const w = g.want; if (!w) return null; const now = performance.now();
@@ -1096,8 +1099,8 @@ function wantValid(g) {
     if (!w.rel) { if (w.combo.some(c => g.keys.has(c))) return w.v; w.rel = now; }
     if (now - w.rel < 140) return w.v;                       // grace: both keys rarely lift in the same frame
     const rest = [...g.keys].find(c => DIRS[c]); // a key still held becomes the plain want
-    if (rest) { g.want = { v: DIRS[rest], held: true, t: g.time, code: rest, real: now }; return DIRS[rest]; }
-    g.want = { v: w.v, held: false, t: g.time, code: w.code, real: w.rel }; return w.v;
+    if (rest) { g.want = { v: DIRS[rest], held: true, t: g.time, code: rest, real: now, seq: w.seq }; return DIRS[rest]; }
+    g.want = { v: w.v, held: false, t: g.time, code: w.code, real: w.rel, seq: w.seq, tol: w.tol }; return w.v;
   }
   if (w.held && g.keys.has(w.code)) return w.v;
   if (now - w.real < (w.touch ? KEEP_TOUCH : CFG.wantKeep) * 1000) return w.v; g.want = null; return null;
@@ -1167,30 +1170,54 @@ function advance(m, dist, choose) {
 const sameEntry = (a, b) => a && b && a.e === b.e && a.dir === b.dir;
 const COS100 = Math.cos(100 * Math.PI / 180), COS70 = Math.cos(70 * Math.PI / 180), COS55 = Math.cos(55 * Math.PI / 180);
 
+const COS120 = Math.cos(120 * Math.PI / 180), COS30 = Math.cos(30 * Math.PI / 180);
+const LATE_M = 28;   // late-turn grace: a turn asked for within this many metres (~220 ms) after passing a junction snaps back and takes it
 function pacChoose(g, m, n, arrived) {
   const inc = g.nodes[n].inc, want = wantValid(g), pac = g.pac;
   const heading = arrived ? (() => { const l = leaving(g, n, arrived); return [-l[0], -l[1]]; })() : pac.heading;
   const pool = arrived ? inc.filter(en => !sameEntry(en, arrived)) : inc;
   if (!pool.length) return null;                                      // a true dead end: wait for the next swipe
   const fit = (v) => { let best = null, bd = -2; for (const en of pool) { const l = leaving(g, n, en), d = l[0] * v[0] + l[1] * v[1]; if (d > bd) { bd = d; best = en; } } return [best, bd]; };
+  const took = (en) => { if (arrived) { pac.passes.push({ n, arrived, taken: en, odo: pac.odo, seq: INPUT_SEQ }); if (pac.passes.length > 6) pac.passes.shift(); } return en; };
   if (want) {
     const [best, bd] = fit(want), w = g.want;
+    const [fwd0, fd0] = arrived ? fit(heading) : [null, 0];
     const tol = arrived ? Math.cos(((w && w.tol) || TOL_KEY) * Math.PI / 180) : COS100;   // standing still: any swipe roughly toward a road takes it
-    if (bd >= tol) {
+    // the road that matches the request best wins when it is within tolerance, or - whatever the tolerance - when it matches clearly better than just carrying straight on
+    let betterThanStraight = false; if (arrived && fwd0 && best !== fwd0) { const lf = leaving(g, n, fwd0); betterThanStraight = bd >= COS120 && bd > lf[0] * want[0] + lf[1] * want[1] + 0.05; }
+    if (bd >= tol || betterThanStraight) {
       let straight = false; if (arrived) { const l = leaving(g, n, best); straight = l[0] * heading[0] + l[1] * heading[1] > 0.9; }
       const loose = w && w.touch && straight && bd < Math.cos(25 * Math.PI / 180);   // a rough fit satisfied by carrying straight on stays queued for a closer road
       if (w && !loose && !(w.held && g.keys.has(w.code)) && !(w.combo && !w.rel)) g.want = null;
-      return best;
+      return took(best);
     }
   }
   if (!arrived) return null;                                          // waiting at the start / after a respawn
   const [fwd] = fit(heading);                                     // never stop at a junction: carry on along the road that bends least
-  return fwd;
+  return took(fwd);
+}
+function lateTurn(g, want) {   // a turn asked for just AFTER passing a junction that had a matching road: snap back onto that road
+  const pac = g.pac, pm = pac.m, w = g.want; if (!want || !w || !pm.e || !pac.passes.length) return false;
+  const tg = tangent(pm.e, pm.t, pm.dir, [0, 0]), reverseish = tg[0] * want[0] + tg[1] * want[1] < -0.8, tolC = Math.cos((w.tol || TOL_KEY) * Math.PI / 180);
+  for (let i = pac.passes.length - 1; i >= 0; i--) {
+    const ps = pac.passes[i], since = pac.odo - ps.odo; if (since > LATE_M) break;
+    if (!(w.seq > ps.seq)) continue;                                  // the request predates the pass: that junction already judged it
+    const taken = leaving(g, ps.n, ps.taken); let best = null, bd = -2;
+    for (const en of g.nodes[ps.n].inc) { if (sameEntry(en, ps.arrived) || sameEntry(en, ps.taken)) continue; const l = leaving(g, ps.n, en), d = l[0] * want[0] + l[1] * want[1]; if (d > bd) { bd = d; best = en; } }
+    if (!best || bd < (reverseish ? Math.cos(50 * Math.PI / 180) : tolC) || bd < taken[0] * want[0] + taken[1] * want[1] + 0.05) continue;
+    const tr = Math.min(since, best.e.len);
+    pm.e = best.e; pm.dir = best.dir; pm.t = best.dir > 0 ? tr : best.e.len - tr; pm.node = -1;
+    pac.passes.length = i; pac.passes.push({ n: ps.n, arrived: ps.arrived, taken: best, odo: ps.odo, seq: INPUT_SEQ });
+    pac.heading = tangent(pm.e, pm.t, pm.dir, [0, 0]);
+    if (!(w.held && g.keys.has(w.code)) && !(w.combo && !w.rel)) g.want = null;
+    return true;
+  }
+  return false;
 }
 function roadAhead(g, pm, want) {   // a road at the junction just ahead already lines up with the swipe: take it instead of reversing
   const rem = pm.dir > 0 ? pm.e.len - pm.t : pm.t; if (rem > 90) return false;
   const n = pm.dir > 0 ? pm.e.b : pm.e.a, arr = { e: pm.e, dir: -pm.dir };
-  for (const en of g.nodes[n].inc) { if (sameEntry(en, arr)) continue; const l = leaving(g, n, en); if (l[0] * want[0] + l[1] * want[1] >= Math.cos(35 * Math.PI / 180)) return true; }
+  for (const en of g.nodes[n].inc) { if (sameEntry(en, arr)) continue; const l = leaving(g, n, en); if (l[0] * want[0] + l[1] * want[1] >= COS30) return true; }
   return false;
 }
 function distToPac(g, node) {
@@ -1263,9 +1290,9 @@ function update(g, dt) {
   g.mode = CFG.modeSchedule[g.modeIdx][1];
   // pac
   const pac = g.pac, pm = pac.m, want = wantValid(g);
-  if (want && pm.e) { const tg = tangent(pm.e, pm.t, pm.dir, [0, 0]); if (tg[0] * want[0] + tg[1] * want[1] < -0.8 && (tg[0] * want[0] + tg[1] * want[1] <= -0.85 || !roadAhead(g, pm, want))) { pm.dir *= -1; if (g.want && g.want.touch) g.want = null; } }
+  if (want && pm.e && !lateTurn(g, want)) { const tg = tangent(pm.e, pm.t, pm.dir, [0, 0]), dot = tg[0] * want[0] + tg[1] * want[1]; if (dot < -0.8 && (dot <= -0.985 || !roadAhead(g, pm, want))) { pm.dir *= -1; if (g.want && g.want.touch) g.want = null; } }   // reverse unless a road just ahead matches the request (only an almost exact opposite always reverses)
   const before = [pm.e, pm.t, pm.node], p0 = moverPos(g, pm, [0, 0]);
-  advance(pm, lp.pac * dt, (m, n, arr) => pacChoose(g, m, n, arr));
+  advance(pm, lp.pac * dt, (m, n, arr) => pacChoose(g, m, n, arr)); if (pm.e || before[0]) pac.odo += lp.pac * dt;
   pac.moving = !!pm.e;
   if (pm.e) { const tg = tangent(pm.e, pm.t, pm.dir, [0, 0]); pac.heading = tg; pac.mouth += dt * 16; }
   eatDots(g, p0, moverPos(g, pm, [0, 0])); if (g.state !== "playing") return;
@@ -1307,7 +1334,7 @@ function hyperspace() {
     if (sc > bs) { bs = sc; best = { e, t, x: o[0], y: o[1] }; } if (ok) break;               // first random spot that satisfies every rule
   }
   g.hyperFx = { t: 0, ax: here[0], ay: here[1], bx: best.x, by: best.y };
-  pm.e = best.e; pm.t = best.t; pm.node = -1; pm.dir = best.e.len - best.t >= best.t ? 1 : -1;
+  g.pac.passes = []; pm.e = best.e; pm.t = best.t; pm.node = -1; pm.dir = best.e.len - best.t >= best.t ? 1 : -1;
   g.pac.heading = tangent(pm.e, pm.t, pm.dir, [0, 0]); g.pac.moving = true;
   g.want = null; g.keys.clear(); touch0 = null; keyDownAt.clear();              // swipe / key state starts clean
   g.hyperLeft--; g.hyperCd = CFG.hyperCooldown; g.hyperCount = (g.hyperCount || 0) + 1; g.lastHyper = { x: best.x, y: best.y, ghostDist: score(best.x, best.y), t: g.time };
@@ -1468,22 +1495,18 @@ function renderRoads() {
   const path = new Path2D();
   for (const e of G.graph.edges) { path.moveTo(X(e.xs[0]), Y(e.ys[0])); for (let i = 1; i < e.xs.length; i++) path.lineTo(X(e.xs[i]), Y(e.ys[i])); }
   c.lineCap = "round"; c.lineJoin = "round";
-    // light map: thin, translucent corridor so the printed street names stay readable
-    const w = Math.max(7, Math.min(13, view.s * 11));
-    if (TILE_STATUS.source === "none") {   // no map tiles at all: draw the streets clearly on the light background
-      c.strokeStyle = "#ffffff"; c.lineWidth = w + 6; c.stroke(path);
-      c.strokeStyle = "#5b6cff"; c.lineWidth = w + 3; c.stroke(path);
-      c.strokeStyle = "#ffffff"; c.lineWidth = w - 3; c.stroke(path);
-    } else {
-      c.strokeStyle = "rgba(15,15,50,.28)"; c.lineWidth = w + 2; c.stroke(path);
-      c.strokeStyle = "rgba(70,50,220,.16)"; c.lineWidth = w; c.stroke(path);
-    }
+    // the playable network: vivid blue road with a darker outline, drawn over the faded map; scales with zoom
+    const w = Math.max(9, Math.min(18, view.s * 15));
+    if (TILE_STATUS.source === "none") { c.strokeStyle = "#ffffff"; c.lineWidth = w + 7; c.stroke(path); }
+    c.strokeStyle = "rgba(6,28,120,.92)"; c.lineWidth = w + 3.5; c.stroke(path);
+    c.strokeStyle = "#2a74ff"; c.lineWidth = w; c.stroke(path);
+    c.strokeStyle = "rgba(255,255,255,.28)"; c.lineWidth = Math.max(1.2, w * 0.18); c.stroke(path);
 }
 
 function drawGhost(c, x, y, r, color, heading, mode, flashing, t) {
   const eyesOnly = mode === "eyes", th = theme();
   if (!eyesOnly) {
-    c.fillStyle = mode === "fright" ? (flashing ? "#fff" : "#2233ff") : color;
+    c.fillStyle = mode === "fright" ? (flashing ? "#fff" : "#7a1fd1") : color;
     c.beginPath(); c.arc(x, y, r, Math.PI, 0); c.lineTo(x + r, y + r);
     const n = 3, w = 2 * r / n, ph = Math.sin(t * 20) * 0.18 * r;
     for (let i = 0; i < n; i++) { const x0 = x + r - i * w; c.quadraticCurveTo(x0 - w * 0.25, y + r - r * 0.45 + (i % 2 ? ph : -ph), x0 - w * 0.5, y + r); c.quadraticCurveTo(x0 - w * 0.75, y + r + r * 0.05 + (i % 2 ? -ph : ph), x0 - w, y + r - r * 0.1); }
