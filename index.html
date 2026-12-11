@@ -714,7 +714,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   <div id="map"></div>
   <canvas id="game"></canvas>
   <div id="hud">
-    <span class="title">PAC-MAP</span><span class="ver" id="verLabel">v11 · 11 Dec</span>
+    <span class="title">PAC-MAP</span><span class="ver" id="verLabel">v11.1 · 11 Dec</span>
     <span class="stat">SCORE<b id="score">0</b></span>
     <span class="stat">LIVES<b id="lives"></b></span>
     <span class="stat">LEVEL<b id="level">1</b></span>
@@ -1182,7 +1182,10 @@ function pacChoose(g, m, n, arrived) {
   if (want) {
     const [best, bd] = fit(want), w = g.want;
     const [fwd0, fd0] = arrived ? fit(heading) : [null, 0];
-    const tol = arrived ? Math.cos(((w && w.tol) || TOL_KEY) * Math.PI / 180) : COS100;   // standing still: any swipe roughly toward a road takes it
+    let tol = arrived ? Math.cos(((w && w.tol) || TOL_KEY) * Math.PI / 180) : COS100;   // standing still: any swipe roughly toward a road takes it
+    // v11.1: standing at a dead end, the only road leads back out. A swipe left over from driving INTO the dead end can be up to ~100° off that road and used to send Pac-Man straight back out.
+    // Leaving a dead end now needs a swipe within 60° of the way back (a fresh swipe back is ~0° off; turning round still works).
+    if (!arrived && pool.length === 1) tol = Math.max(tol, Math.cos(60 * Math.PI / 180));
     // the road that matches the request best wins when it is within tolerance, or - whatever the tolerance - when it matches clearly better than just carrying straight on
     let betterThanStraight = false; if (arrived && fwd0 && best !== fwd0) { const lf = leaving(g, n, fwd0); betterThanStraight = bd >= COS120 && bd > lf[0] * want[0] + lf[1] * want[1] + 0.05; }
     if (bd >= tol || betterThanStraight) {
